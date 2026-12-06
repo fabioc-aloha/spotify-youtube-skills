@@ -37,7 +37,7 @@ This makes you truly autonomous - able to handle any playlist without needing pr
 # Step 1: Get Playlist Content
 playlist = client.get_playlist("7i9dQZF1DXaXB8fQg7xif")
 playlist_name = playlist['name']  # "Beast Mode Gym"
-tracks = playlist['tracks']['items']
+tracks = playlist['items']['items']
 artists = ["Metallica", "Rage Against the Machine", "Linkin Park"]
 
 # Step 2: Analyze Content
@@ -144,11 +144,11 @@ client = SpotifyClient(access_token="...")
 # Get playlist details and tracks
 playlist_info = client.get_playlist(playlist_id)
 playlist_name = playlist_info['name']
-tracks = playlist_info['tracks']['items']
+tracks = playlist_info['items']['items']
 
 # Extract key information
-artists = [track['track']['artists'][0]['name'] for track in tracks if track['track']]
-track_names = [track['track']['name'] for track in tracks if track['track']]
+artists = [track['item']['artists'][0]['name'] for track in tracks if track['item']]
+track_names = [track['item']['name'] for track in tracks if track['item']]
 ```
 
 **ANALYZE THE CONTENT:**

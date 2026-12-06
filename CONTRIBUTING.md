@@ -150,7 +150,7 @@ refactor: improve error handling in spotify_client
 - Verify all links work
 
 ### Skill Development
-- Follow [Agent Skills Spec](agent_skills_spec.md)
+- Follow the [Agent Skills Spec](docs/agent-skills-spec.md)
 - Keep SKILL.md under 5,000 words
 - Use YAML frontmatter correctly
 - Validate before submitting: `python tools/validate_skill.py ./your-skill`
@@ -203,16 +203,16 @@ python tools/package_skill.py ./spotify-api ./test-dist
 
 **Files to Update:**
 - `README.md` - Overview and quick reference
-- `USER_GUIDE.md` - Comprehensive usage instructions
-- `QUICK_START.md` - Fast setup guide
+- `GETTING_STARTED.md` - Setup instructions
+- `docs/` - Reference documentation
 - `CHANGELOG.md` - Version history (for releases)
 - Skill-specific docs in `spotify-api/`
 
 ## 🗣️ Getting Help
 
 **Before Starting:**
-- Read [USER_GUIDE.md](USER_GUIDE.md) for comprehensive documentation
-- Check [Guide/00_START_HERE.md](Guide/00_START_HERE.md) for skill creation help
+- Read [GETTING_STARTED.md](GETTING_STARTED.md) for setup and the skill SKILL.md files for usage
+- Check [docs/skill-authoring.md](docs/skill-authoring.md) for skill creation help
 - Browse [GitHub Discussions](https://github.com/fabioc-aloha/spotify-skill/discussions)
 
 **Need Assistance:**
@@ -299,8 +299,8 @@ Every contribution matters - whether it's a typo fix or a major feature. Thank y
 
 <div align="center">
 
-**Questions?** Check our [Documentation](USER_GUIDE.md) or [Start a Discussion](https://github.com/fabioc-aloha/spotify-skill/discussions)
+**Questions?** Check the [Documentation](README.md#documentation) or [Start a Discussion](https://github.com/fabioc-aloha/spotify-youtube-skills/discussions)
 
-**Current Release**: [v0.9.0](https://github.com/fabioc-aloha/spotify-skill/releases/tag/v0.9.0)
+**Current Release**: [v1.0.0](https://github.com/fabioc-aloha/spotify-youtube-skills/releases/tag/v1.0.0)
 
 </div>

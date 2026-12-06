@@ -147,9 +147,9 @@ See the LICENSE.txt file in each skill directory for complete terms.
 ## Additional Resources
 
 - **Official Documentation**: https://support.claude.com/en/articles/12512198-how-to-create-custom-skills
-- **Agent Skills Spec**: See ../agent_skills_spec.md
+- **Agent Skills Spec**: See ../docs/agent-skills-spec.md
 - **Creation Tools**: See ../tools/ directory (init, validate, package)
-- **Complete Guide**: See ../Guide/ directory for in-depth skill creation education
+- **Authoring Guide**: See ../docs/skill-authoring.md for skill creation guidance
 
 ---
 

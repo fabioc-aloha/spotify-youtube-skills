@@ -1,201 +1,178 @@
-# Getting Started with Spotify Skills for Claude
+# Getting Started
 
-**Quick setup guide for the Spotify API Skill**
+Setup for the two Claude skills in this repo: `spotify-api` and
+`youtube-api`. Each skill keeps its own credentials in its own `.env` file.
 
 ## Prerequisites
 
 - Python 3.8 or higher
-- Spotify account (Free or Premium)
-- Claude Desktop (if using with Claude)
+- Claude Desktop or another Agent Skills host, with network egress enabled
+  (Settings, Developer, Allow network egress; allow `api.spotify.com` and
+  `www.googleapis.com` if you use a domain allowlist)
+- For Spotify: a Spotify account. Since February 2026, the owner of a
+  Development Mode app must hold Spotify Premium
+- For YouTube writes: a Google account with a Cloud project
 
-## Quick Setup (3 Steps)
+## Spotify skill
 
-### 1. Enable Network Access in Claude Desktop
-
-⚠️ **REQUIRED** - The skill needs to access api.spotify.com
-
-1. Open **Claude Desktop** → **Settings** → **Developer**
-2. Toggle **"Allow network egress"** to **ON** (blue)
-3. Choose domain access:
-   - **"All domains"** (easiest), OR
-   - **"Specified domains"** → add `api.spotify.com` (more secure)
-
-![Network Settings](network-egress.png)
-
-### 2. Install Dependencies
+### 1. Install dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install -r spotify-api/requirements.txt
 ```
 
-This installs:
-- `requests` - For HTTP API calls
-- `python-dotenv` - For loading credentials
-- `cairosvg` - For SVG → PNG conversion (cover art generation)
-- `pillow` - For image optimization (cover art generation)
+This installs `requests` and `python-dotenv`, plus `cairosvg` and `pillow`
+for cover art generation.
 
-### 3. Get Spotify Credentials
+### 2. Create a Spotify app
 
-1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
-2. Create a new app
-3. Copy your **Client ID** and **Client Secret**
-4. Add redirect URI: `http://127.0.0.1:8888/callback`
-5. Create `spotify-api/.env` from the example:
-   ```bash
-   # Copy the example file
-   cp spotify-api/.env.example spotify-api/.env
+1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
+2. Create an app
+3. Add the redirect URI: `http://127.0.0.1:8888/callback`
+4. Copy the **Client ID** and **Client Secret**
 
-   # Edit with your credentials
-   code spotify-api/.env
-   ```
+### 3. Configure credentials
 
-   Update these values:
-   ```env
-   SPOTIFY_CLIENT_ID=your_client_id_here
-   SPOTIFY_CLIENT_SECRET=your_client_secret_here
-   ```
+```bash
+cp spotify-api/.env.example spotify-api/.env
+```
 
-### 4. Get Your Refresh Token
+Fill in:
 
-Run the token generator:
+```env
+SPOTIFY_CLIENT_ID=your_client_id_here
+SPOTIFY_CLIENT_SECRET=your_client_secret_here
+```
+
+### 4. Get a refresh token
 
 ```bash
 python get_refresh_token.py
 ```
 
-This will:
-1. Open your browser to authorize with Spotify
-2. Generate a refresh token
-3. Display it in your terminal
-
-Copy the refresh token and add it to `spotify-api/.env`:
+This opens a browser to authorize with Spotify and prints a refresh token.
+Add it to `spotify-api/.env`:
 
 ```env
 SPOTIFY_REFRESH_TOKEN=your_refresh_token_here
 ```
 
-### 5. Test It!
+The token helper requests the `ugc-image-upload` scope, which cover art
+upload needs. Development Mode refresh tokens live 180 days; re-run the
+helper when yours expires.
+
+### 5. Test
 
 ```bash
 python spotify-api/scripts/test_credentials.py
 ```
 
-You should see: **✅ ALL TESTS PASSED!**
-
-## What's Next?
-
-### Use the Skill
+### 6. Use it
 
 ```python
 from spotify_client import create_client_from_env
 
-# Initialize client
 client = create_client_from_env()
 client.refresh_access_token()
 
-# Get your playlists
 playlists = client.get_user_playlists()
 for playlist in playlists:
-    print(f"📋 {playlist['name']} - {playlist['tracks']['total']} tracks")
-```
+    print(playlist["name"], playlist["items"]["total"])  # items, not tracks, since Feb 2026
 
-### Create Playlists
-
-```python
 from playlist_creator import PlaylistCreator
-
 creator = PlaylistCreator(client)
-
-# Create playlist from an artist
-playlist = creator.create_from_artist(
-    artist_name="Radiohead",
-    playlist_name="Best of Radiohead",
-    limit=25
-)
+creator.create_from_artist(artist_name="Radiohead", playlist_name="Radiohead Collection")
 ```
 
-### Generate Cover Art 🎨 (NEW!)
+Full workflows are in [spotify-api/SKILL.md](spotify-api/SKILL.md); the
+method map and the Feb 2026 changes are in
+[docs/spotify-api-reference.md](docs/spotify-api-reference.md).
 
-> **⚡ UNIQUE**: Claude cannot generate images natively, but this skill can!
+## YouTube skill
+
+### 1. Install dependencies
+
+```bash
+pip install -r youtube-api/requirements.txt
+```
+
+### 2. Get credentials
+
+In the [Google Cloud Console](https://console.cloud.google.com), enable the
+YouTube Data API v3 for a project, then:
+
+- **Reads** (search, video and playlist details): create an **API key**
+  (APIs & Services, Credentials, Create credentials, API key)
+- **Writes** (create playlists, add videos): create an **OAuth client**
+  (Desktop app type), run a one-time consent for the scope
+  `https://www.googleapis.com/auth/youtube`, and keep the refresh token
+
+An API key cannot write. There is no key-only way to create a playlist.
+
+### 3. Configure credentials
+
+```bash
+cp youtube-api/.env.example youtube-api/.env
+```
+
+```env
+YOUTUBE_API_KEY=your_api_key_here
+YOUTUBE_CLIENT_ID=your_oauth_client_id_here
+YOUTUBE_CLIENT_SECRET=your_oauth_client_secret_here
+YOUTUBE_REFRESH_TOKEN=your_refresh_token_here
+```
+
+Only fill in the OAuth lines if you need writes.
+
+### 4. Mind the quota
+
+The default quota is 10,000 units per day. A search costs 100 units, most
+reads cost 1, and a playlist insert costs 50. A 100-track mirror costs about
+a full day of quota in search alone, so plan big jobs accordingly. Details
+are in [youtube-api/SKILL.md](youtube-api/SKILL.md).
+
+### 5. Use it
 
 ```python
-from cover_art_generator import CoverArtGenerator
+from youtube_client import create_client_from_env
 
-# Initialize generator
-art_gen = CoverArtGenerator(
-    client_id=os.getenv("SPOTIFY_CLIENT_ID"),
-    client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
-    access_token=client.access_token
-)
-
-# Generate and upload cover art
-art_gen.create_and_upload_cover(
-    playlist_id=playlist['id'],
-    title="Best of Radiohead",
-    subtitle="Essential Tracks",
-    artist="radiohead"  # Uses Radiohead's signature colors
-)
-
-# Or test locally first
-art_gen.generate_cover_art(
-    title="Summer Vibes",
-    theme="summer",
-    output_path="test_cover.png"
-)
+client = create_client_from_env()
+results = client.search_videos("Carl Perkins Blue Suede Shoes", max_results=5)
+playlist = client.create_playlist("My DJ set, on video", privacy="private")
+client.add_to_playlist(playlist["playlist_id"], results[0]["video_id"])
 ```
 
-**Features:**
-- Automatic text wrapping for long titles
-- 20+ mood themes, 15+ genre colors, 10 artist palettes
-- Large fonts (60-96px) optimized for thumbnails
-- WCAG 2.1 accessibility compliant
+## Mirroring a playlist between platforms
 
-See [USER_GUIDE.md - Cover Art Generation](USER_GUIDE.md#cover-art-generation) for complete documentation.
+`tools/mirror_playlist.py` matches a playlist's tracks on the other platform
+and writes a report (matched, ambiguous, unmatched) instead of guessing.
 
-## Common Issues
+```bash
+# Fully offline: source tracks plus pre-fetched candidates, no credentials
+python tools/mirror_playlist.py --from-file tracks.json candidates.json --out report.json
 
-### "Network error" or "Connection refused"
-
-The skill now automatically detects network issues and provides helpful guidance:
-
-```
-❌ NETWORK ACCESS BLOCKED
-
-The Spotify API skill cannot access api.spotify.com.
-
-🔧 FIX: Enable network egress in Claude Desktop:
-   1. Open Claude Desktop → Settings → Developer
-   2. Toggle 'Allow network egress' to ON (blue)
-   3. Set 'Domain allowlist' to either:
-      • 'All domains' (easiest), OR
-      • 'Specified domains' and add 'api.spotify.com'
+# Live, Spotify to YouTube (needs Spotify credentials and YOUTUBE_API_KEY)
+python tools/mirror_playlist.py --direction spotify-to-youtube --source-file tracks.json
 ```
 
-If you see this message:
-1. Follow the steps above in Claude Desktop settings
-2. Restart Claude Desktop
-3. Try running your script again
+## Common issues
+
+### "Network access blocked"
+
+The Spotify client detects this and prints the fix: enable network egress
+in Claude Desktop and allow `api.spotify.com`, then restart Claude Desktop.
 
 ### "Missing credentials"
-→ Check that your `.env` file has all required values:
-  - `SPOTIFY_CLIENT_ID`
-  - `SPOTIFY_CLIENT_SECRET`
-  - `SPOTIFY_REFRESH_TOKEN`
 
-### "Token expired"
-→ Run `python get_refresh_token.py` again to get a new refresh token
+Check the skill's `.env` file has the values listed above. For Spotify,
+`spotify_client.get_validation_errors()` prints exactly what is missing.
 
-## Documentation
+### "Token expired" or 401s
 
-- **[USER_GUIDE.md](USER_GUIDE.md)** - Complete API documentation
-- **[spotify-api/SKILL.md](spotify-api/SKILL.md)** - Skill reference
+For Spotify, re-run `python get_refresh_token.py`. For YouTube writes, redo
+the OAuth consent and update `YOUTUBE_REFRESH_TOKEN`.
 
-## Support
+### Quota errors on YouTube
 
-Having issues? Check:
-1. Network egress is enabled in Claude Desktop
-2. All credentials are in `spotify-api/.env`
-3. Dependencies are installed: `pip install -r requirements.txt`
-4. Your Spotify app redirect URI matches: `http://127.0.0.1:8888/callback`
-
-For detailed help, see [USER_GUIDE.md](USER_GUIDE.md#troubleshooting)
+The client raises `QuotaExceededError`. Stop and resume after the midnight
+Pacific reset, or request a quota increase in the Cloud Console.

@@ -34,7 +34,7 @@ def main():
     print(f"   ✓ Found {len(playlists)} playlists (showing first 5):")
     for i, playlist in enumerate(playlists[:5], 1):
         name = playlist.get('name', 'Unknown')
-        tracks = playlist.get('tracks', {}).get('total', 0)
+        tracks = playlist.get('items', {}).get('total', 0)
         print(f"      {i}. {name} ({tracks} tracks)")
     print()
     
@@ -44,14 +44,14 @@ def main():
     if artists:
         artist = artists[0]
         print(f"   ✓ Found: {artist.get('name')}")
-        print(f"   ✓ Followers: {artist.get('followers', {}).get('total', 0):,}")
         print(f"   ✓ Genres: {', '.join(artist.get('genres', [])[:3])}")
         print()
-        
-        # Get top tracks
-        print("5️⃣ Getting Radiohead's top tracks...")
-        top_tracks = client.get_artist_top_tracks(artist['id'])[:5]
-        print(f"   ✓ Top 5 tracks:")
+
+        # Find the artist's tracks by search. Spotify removed the artist
+        # top-tracks endpoint in Feb 2026, so search is the way now.
+        print("5️⃣ Searching for Radiohead tracks...")
+        top_tracks = client.search_tracks(query=f'artist:"{artist["name"]}"', limit=5)
+        print(f"   ✓ Found {len(top_tracks)} tracks:")
         for i, track in enumerate(top_tracks, 1):
             print(f"      {i}. {track.get('name')}")
     print()
@@ -72,7 +72,6 @@ def main():
     print("   - Search and discover music")
     print("   - Manage your library and playlists")
     print("   - Control playback")
-    print("   - Get recommendations")
 
 if __name__ == "__main__":
     try:

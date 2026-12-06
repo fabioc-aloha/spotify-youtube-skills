@@ -252,7 +252,7 @@ limitations under the License.
 - **Official Skills Documentation**: https://support.claude.com/en/articles/12512198-creating-custom-skills
 - **Anthropic Skills Repository**: https://github.com/anthropics/skills
 - **Agent Skills Blog Post**: https://anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills
-- **Local Project Documentation**: See `../Guide/` folder for comprehensive skill creation guides
+- **Local Project Documentation**: See `../docs/skill-authoring.md` for the skill creation guide
 
 ## Troubleshooting
 
@@ -283,6 +283,6 @@ python init_skill.py my-skill --path c:\Development\Skills
 
 For issues or questions:
 1. Check the validation error message for specific guidance
-2. Review the `../Guide/SKILL_CREATION_GUIDE.md` for detailed instructions
+2. Review `../docs/skill-authoring.md` for detailed instructions
 3. Examine existing skills (like `../spotify-api/`) as examples
 4. Consult the official Anthropic documentation linked above

@@ -1,27 +1,33 @@
 # Spotify Web API Reference
 
+Endpoint reference for the endpoints this skill uses, as of the February 2026
+Web API changes for Development Mode apps. For the client method map, see
+`docs/spotify-api-reference.md` in the repo root.
+
 ## Table of Contents
 
 1. [Rate Limiting](#rate-limiting)
 2. [Authentication](#authentication)
 3. [Response Format](#response-format)
 4. [Common Endpoints](#common-endpoints)
-5. [Error Handling](#error-handling)
-6. [Data Types](#data-types)
+5. [Removed Endpoints](#removed-endpoints)
+6. [Error Handling](#error-handling)
+7. [Data Types](#data-types)
 
 ## Rate Limiting
 
-Spotify API enforces rate limiting to ensure service stability.
+Spotify enforces rate limiting on a rolling window per app.
 
-- **Rate Limit**: 429,400 requests per 30-minute period (general limit)
-- **Header**: `Retry-After` indicates seconds to wait before retrying
 - **Response Code**: `429 Too Many Requests`
+- **Header**: `Retry-After` indicates seconds to wait before retrying
 
 **Best Practices:**
-- Batch requests when possible (e.g., get up to 50 tracks in single request)
+
 - Implement exponential backoff for retries
 - Cache responses when appropriate
 - Use offset/pagination for large result sets
+- Prefer several focused searches over repeated broad ones (search results
+  are capped at 10 per call since Feb 2026)
 
 ## Authentication
 
@@ -30,27 +36,38 @@ Spotify API enforces rate limiting to ensure service stability.
 Spotify uses OAuth 2.0 for user authentication and authorization.
 
 **Endpoints:**
+
 - Authorization: `https://accounts.spotify.com/authorize`
 - Token: `https://accounts.spotify.com/api/token`
 
-**Required Scopes:**
+**Scopes this skill uses:**
+
 ```
+playlist-read-private
+playlist-read-collaborative
 playlist-modify-public
 playlist-modify-private
 user-library-read
 user-library-modify
 user-read-private
-user-read-email
 user-top-read
 user-read-currently-playing
 user-modify-playback-state
 user-read-playback-state
+ugc-image-upload
 ```
 
 **Token Expiration:**
+
 - Access tokens expire in 3600 seconds (1 hour)
-- Use refresh token to obtain new access token without user re-authentication
-- Refresh tokens do not expire (unless revoked by user)
+- Use the refresh token to obtain a new access token without user
+  re-authentication
+- Refresh tokens do not expire unless revoked; Development Mode apps have a
+  180-day refresh token lifetime
+
+Since Feb 2026, Development Mode apps require the app owner to hold a
+Spotify Premium account, and the client credentials flow no longer serves
+metadata endpoints.
 
 ## Response Format
 
@@ -70,11 +87,13 @@ user-read-playback-state
 
 ### Pagination
 
-- Use `limit` parameter to control items per page (max 50)
-- Use `offset` parameter for pagination
-- `next` URL provides next page, `previous` URL provides previous page
+- Use `limit` and `offset` parameters to page
+- `next` URL provides the next page, `previous` the prior page
+- Most list endpoints allow up to 50 per page; search is the exception
+  (max 10, see below)
 
 Example:
+
 ```
 GET /v1/me/playlists?limit=50&offset=0
 GET /v1/me/playlists?limit=50&offset=50
@@ -85,34 +104,41 @@ GET /v1/me/playlists?limit=50&offset=50
 ### Playlists
 
 | Method | Endpoint | Description |
-|--------|----------|-------------|
+| --- | --- | --- |
 | GET | `/v1/me/playlists` | Get current user's playlists |
-| POST | `/v1/users/{user_id}/playlists` | Create playlist |
+| POST | `/v1/me/playlists` | Create playlist for the current user |
 | GET | `/v1/playlists/{playlist_id}` | Get playlist details |
-| PUT | `/v1/playlists/{playlist_id}` | Update playlist |
-| DELETE | `/v1/playlists/{playlist_id}` | Delete (unfollow) playlist |
-| GET | `/v1/playlists/{playlist_id}/tracks` | Get playlist tracks |
-| POST | `/v1/playlists/{playlist_id}/tracks` | Add tracks to playlist |
-| DELETE | `/v1/playlists/{playlist_id}/tracks` | Remove tracks from playlist |
+| PUT | `/v1/playlists/{playlist_id}` | Update playlist details |
+| GET | `/v1/playlists/{playlist_id}/items` | Get playlist items |
+| POST | `/v1/playlists/{playlist_id}/items` | Add items to playlist |
+| DELETE | `/v1/playlists/{playlist_id}/items` | Remove items from playlist |
+| DELETE | `/v1/me/library` | Unfollow a playlist (body takes the playlist URI) |
 
 **Notes:**
+
 - Maximum 100 tracks per add/remove request
 - Track order is preserved
-- Creating/modifying requires playlist-modify scope
+- Creating and modifying requires the playlist-modify scopes
+- There is no delete-playlist endpoint. Unfollowing is the equivalent
+  operation for a playlist in the user's library
+- Playlist contents (the `items` object) are returned only for playlists
+  the user owns or collaborates on
 
 ### Search
 
 | Method | Endpoint | Description |
-|--------|----------|-------------|
+| --- | --- | --- |
 | GET | `/v1/search` | Search across types |
 
 **Query Parameters:**
+
 - `q`: Search query
 - `type`: `track`, `artist`, `album`, `playlist` (comma-separated)
-- `limit`: 1-50 (default 20)
+- `limit`: 1-10 (default 5). February 2026 cut the maximum from 50 to 10
 - `offset`: For pagination
 
 **Search Query Syntax:**
+
 ```
 # Basic search
 q=The Beatles
@@ -122,6 +148,7 @@ q=artist:The Beatles
 q=track:Yesterday
 q=album:Abbey Road
 q=year:1965
+q=genre:rock
 
 # Combined
 q=artist:The Beatles track:Yesterday
@@ -131,59 +158,45 @@ q=genre:rock year:1970-1979
 q=artist:The Beatles -live
 ```
 
+Field filters: `artist:`, `album:`, `track:`, `genre:`, `year:`, `tag:new`,
+`tag:hipster`, `isrc:`, `upc:`. Spaces mean AND; `OR` and `-` (NOT) also work.
+
 ### Artists
 
 | Method | Endpoint | Description |
-|--------|----------|-------------|
+| --- | --- | --- |
 | GET | `/v1/artists/{artist_id}` | Get artist details |
-| GET | `/v1/artists/{artist_id}/top-tracks` | Get artist top tracks |
 | GET | `/v1/artists/{artist_id}/albums` | Get artist albums |
-| GET | `/v1/artists/{artist_id}/related-artists` | Get related artists |
 
-### Tracks
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/v1/tracks/{track_id}` | Get track details |
-| GET | `/v1/tracks` | Get multiple tracks (comma-separated IDs) |
-| GET | `/v1/audio-features/{track_id}` | Get audio features |
-
-### User
+### Tracks and Albums
 
 | Method | Endpoint | Description |
-|--------|----------|-------------|
+| --- | --- | --- |
+| GET | `/v1/tracks/{track_id}` | Get one track |
+| GET | `/v1/albums/{album_id}` | Get album details |
+| GET | `/v1/albums/{album_id}/tracks` | Get album tracks |
+
+### User and Library
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
 | GET | `/v1/me` | Get current user profile |
-| GET | `/v1/users/{user_id}` | Get user profile |
-| GET | `/v1/me/top/{type}` | Get user's top items (tracks/artists) |
+| GET | `/v1/me/top/{type}` | Get user's top tracks or artists |
 | GET | `/v1/me/tracks` | Get user's saved tracks |
-| PUT | `/v1/me/tracks` | Save tracks |
-| DELETE | `/v1/me/tracks` | Remove saved tracks |
-| GET | `/v1/me/tracks/contains` | Check if tracks are saved |
+| PUT | `/v1/me/library` | Save items (body takes Spotify URIs) |
+| DELETE | `/v1/me/library` | Remove saved items or unfollow |
+| GET | `/v1/me/library/contains` | Check whether items are saved |
 
-**Time Ranges:**
-- `long_term`: ~6 months
-- `medium_term`: ~6 weeks (default)
-- `short_term`: ~4 weeks
+**Time Ranges for top items:**
 
-### Recommendations
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/v1/recommendations` | Get recommendations |
-| GET | `/v1/recommendations/available-genre-seeds` | Get available genres |
-
-**Parameters:**
-- `seed_artists`: Up to 5 artist IDs
-- `seed_tracks`: Up to 5 track IDs
-- `seed_genres`: Up to 5 genres
-- Total seeds cannot exceed 5
-- `limit`: 1-100 (default 20)
-- Audio feature parameters: `min_energy`, `max_energy`, `target_popularity`, etc.
+- `short_term`: approximately the last 4 weeks
+- `medium_term`: approximately the last 6 months (default)
+- `long_term`: several years of listening
 
 ### Playback
 
 | Method | Endpoint | Description |
-|--------|----------|-------------|
+| --- | --- | --- |
 | GET | `/v1/me/player` | Get playback state |
 | GET | `/v1/me/player/currently-playing` | Get currently playing |
 | GET | `/v1/me/player/devices` | Get available devices |
@@ -197,22 +210,47 @@ q=artist:The Beatles -live
 | PUT | `/v1/me/player/volume` | Set volume |
 
 **Playback Context Types:**
+
 - `spotify:playlist:{playlist_id}`
 - `spotify:album:{album_id}`
 - `spotify:artist:{artist_id}`
+
+## Removed Endpoints
+
+Removed by Spotify in the November 2024 round and the February 2026
+changes, with no replacement. Older documentation that lists them is out
+of date.
+
+| Endpoint | Removed |
+| --- | --- |
+| GET `/v1/recommendations` | Nov 2024 round |
+| GET `/v1/recommendations/available-genre-seeds` | Nov 2024 round |
+| GET `/v1/artists/{id}/related-artists` | Nov 2024 round |
+| GET `/v1/audio-features/{track_id}` | Nov 2024 round |
+| GET `/v1/artists/{id}/top-tracks` | Feb 2026 |
+| GET `/v1/tracks` (batch) | Feb 2026 |
+| GET `/v1/users/{user_id}` | Feb 2026 |
+| POST `/v1/users/{user_id}/playlists` | Feb 2026, use POST `/v1/me/playlists` |
+| `/v1/playlists/{id}/tracks` (all methods) | Feb 2026, renamed to `/items` |
+| PUT/DELETE `/v1/me/tracks`, GET `/v1/me/tracks/contains` | Feb 2026, moved to `/v1/me/library` |
+
+Response fields removed in the same changes: `popularity` on tracks,
+albums, and artists; `followers` on artists and users; `available_markets`;
+album `label`; track `linked_from`; and `email`, `product`, `country`, and
+`explicit_content` on the user object.
 
 ## Error Handling
 
 ### HTTP Status Codes
 
 | Code | Meaning | Action |
-|------|---------|--------|
+| --- | --- | --- |
 | 200 | OK | Success |
 | 201 | Created | Resource created |
 | 204 | No Content | Success (no response body) |
 | 400 | Bad Request | Invalid parameters |
 | 401 | Unauthorized | Invalid/expired token |
-| 403 | Forbidden | Insufficient permissions |
+| 403 | Forbidden | Insufficient permissions, or endpoint not available to the app |
 | 404 | Not Found | Resource not found |
 | 429 | Too Many Requests | Rate limited (see header) |
 | 500 | Server Error | Spotify service error |
@@ -230,7 +268,7 @@ q=artist:The Beatles -live
 
 ### Retry Strategy
 
-1. Always check `Retry-After` header for 429 responses
+1. Always check the `Retry-After` header for 429 responses
 2. Implement exponential backoff: wait 1s, 2s, 4s, 8s, etc.
 3. Maximum 3-5 retries recommended
 4. For 5xx errors, retry with backoff
@@ -252,7 +290,6 @@ q=artist:The Beatles -live
     "name": "Parachutes"
   },
   "duration_ms": 269373,
-  "popularity": 85,
   "external_ids": {
     "isrc": "GBUM71000059",
     "ean": "5099749503584",
@@ -268,23 +305,23 @@ q=artist:The Beatles -live
 {
   "id": "37i9dQZF1DX",
   "name": "New Music Friday",
-  "description": "Your weekly update of new tracks featured on Spotify's New Music Friday.",
+  "description": "Your weekly update of new tracks.",
   "public": true,
   "collaborative": false,
-  "followers": {
-    "total": 1234567
-  },
   "owner": {
     "id": "spotify",
     "display_name": "Spotify"
   },
-  "tracks": {
+  "items": {
     "total": 50,
-    "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DX/tracks"
+    "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DX/items"
   },
   "uri": "spotify:playlist:37i9dQZF1DX"
 }
 ```
+
+Playlist items wrap each entry: `items.items[]` entries carry the track
+under the `item` key (renamed from `track` in Feb 2026).
 
 ### Artist Object
 
@@ -293,10 +330,6 @@ q=artist:The Beatles -live
   "id": "0TnOYISbd1XYRBk9FJ3x0V",
   "name": "Pitbull",
   "genres": ["reggaeton", "latin"],
-  "popularity": 89,
-  "followers": {
-    "total": 28150384
-  },
   "images": [{
     "url": "https://i.scdn.co/...",
     "height": 640,
@@ -312,10 +345,6 @@ q=artist:The Beatles -live
 {
   "id": "thelinmichael",
   "display_name": "Lín",
-  "email": "user@example.com",
-  "followers": {
-    "total": 150
-  },
   "images": [],
   "external_urls": {
     "spotify": "https://open.spotify.com/user/thelinmichael"
@@ -323,34 +352,3 @@ q=artist:The Beatles -live
   "uri": "spotify:user:thelinmichael"
 }
 ```
-
-### Audio Features Object
-
-```json
-{
-  "acousticness": 0.00242,
-  "danceability": 0.585,
-  "energy": 0.842,
-  "instrumentalness": 0.00686,
-  "key": 9,
-  "liveness": 0.0646,
-  "loudness": -5.883,
-  "mode": 0,
-  "speechiness": 0.0556,
-  "tempo": 130.039,
-  "time_signature": 4,
-  "valence": 0.428
-}
-```
-
-**Audio Features Definitions:**
-- `acousticness` (0-1): Likelihood of acoustic sound
-- `danceability` (0-1): Suitability for dancing
-- `energy` (0-1): Intensity and activity
-- `instrumentalness` (0-1): Lack of vocals
-- `liveness` (0-1): Presence of audience
-- `loudness` (dB): Overall loudness
-- `mode` (0/1): Minor/Major key
-- `speechiness` (0-1): Presence of spoken words
-- `tempo` (BPM): Overall speed
-- `valence` (0-1): Musical positiveness/happiness

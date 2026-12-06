@@ -40,14 +40,12 @@ class SpotifyDataExporter:
         print("📊 Exporting user profile...")
         user = self.client.get_current_user()
         
-        # Sanitize data for export
+        # Sanitize data for export. Feb 2026: the user object no longer
+        # returns email, country, product, or followers, so they are no
+        # longer exported.
         exported = {
             'id': user.get('id'),
             'display_name': user.get('display_name'),
-            'email': user.get('email'),
-            'country': user.get('country'),
-            'product': user.get('product'),
-            'followers': user.get('followers', {}).get('total', 0),
             'images': user.get('images', []),
             'external_urls': user.get('external_urls', {}),
             'exported_at': self._get_timestamp()
@@ -78,7 +76,8 @@ class SpotifyDataExporter:
                 'name': playlist.get('name'),
                 'description': playlist.get('description'),
                 'public': playlist.get('public'),
-                'tracks_total': playlist.get('tracks', {}).get('total', 0),
+                # Feb 2026: playlist object renamed "tracks" to "items"
+                'tracks_total': playlist.get('items', {}).get('total', 0),
                 'images': playlist.get('images', []),
                 'external_urls': playlist.get('external_urls', {}),
                 'owner': {
@@ -103,17 +102,18 @@ class SpotifyDataExporter:
             List of artist dictionaries
         """
         print(f"📊 Exporting top artists ({time_range}, limit: {limit})...")
-        artists = self.client.get_user_top_artists(time_range=time_range, limit=limit)
-        
-        # Sanitize data for export
+        artists = self.client.get_top_items(
+            item_type='artists', time_range=time_range, limit=limit
+        )
+
+        # Sanitize data for export. Feb 2026: artist objects no longer
+        # return popularity or followers, so they are not exported.
         exported = []
         for artist in artists:
             exported.append({
                 'id': artist.get('id'),
                 'name': artist.get('name'),
                 'genres': artist.get('genres', []),
-                'popularity': artist.get('popularity'),
-                'followers': artist.get('followers', {}).get('total', 0),
                 'images': artist.get('images', []),
                 'external_urls': artist.get('external_urls', {})
             })
@@ -135,9 +135,12 @@ class SpotifyDataExporter:
             List of track dictionaries
         """
         print(f"📊 Exporting top tracks ({time_range}, limit: {limit})...")
-        tracks = self.client.get_user_top_tracks(time_range=time_range, limit=limit)
-        
-        # Sanitize data for export
+        tracks = self.client.get_top_items(
+            item_type='tracks', time_range=time_range, limit=limit
+        )
+
+        # Sanitize data for export. Feb 2026: track objects no longer
+        # return popularity, so it is not exported.
         exported = []
         for track in tracks:
             exported.append({
@@ -150,7 +153,6 @@ class SpotifyDataExporter:
                     'images': track.get('album', {}).get('images', [])
                 },
                 'duration_ms': track.get('duration_ms'),
-                'popularity': track.get('popularity'),
                 'preview_url': track.get('preview_url'),
                 'external_urls': track.get('external_urls', {})
             })
@@ -174,10 +176,11 @@ class SpotifyDataExporter:
         print(f"📊 Exporting playlist tracks (ID: {playlist_id})...")
         tracks = self.client.get_playlist_tracks(playlist_id)
         
-        # Sanitize data for export
+        # Sanitize data for export. Feb 2026: playlist items carry the
+        # track under the "item" key (was "track").
         exported = []
         for item in tracks:
-            track = item.get('track', {})
+            track = item.get('item') or item.get('track', {})
             if track:
                 exported.append({
                     'id': track.get('id'),

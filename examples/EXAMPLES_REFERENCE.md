@@ -431,13 +431,13 @@ To study the complete implementation of any example:
 
 These examples work together with:
 
-1. **Guide/ folder** - Educational content on skill creation principles
+1. **docs/skill-authoring.md** - Condensed skill creation guide
 2. **tools/ directory** - Automated tools (init, validate, package)
 3. **spotify-api/** - Production example of API integration
-4. **agent_skills_spec.md** - Official specification
+4. **docs/agent-skills-spec.md** - Official specification
 
 **Learning Flow**:
-1. Read Guide/SKILL_CREATION_GUIDE.md for principles
+1. Read docs/skill-authoring.md for principles
 2. Study examples/ for concrete patterns
 3. Examine spotify-api/ for production quality
 4. Use tools/ to create your own skills

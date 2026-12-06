@@ -3,6 +3,17 @@ Spotify Web API Client Wrapper
 
 Provides authenticated access to Spotify Web API for playlist management,
 search, playback control, and user data retrieval.
+
+Migration note (2026-12-06): This client was updated for Spotify's
+February 2026 Web API changes for Development Mode apps (announced
+February 2026, applied to existing apps March 9, 2026). Playlist track
+endpoints moved from /tracks to /items, library writes moved to
+/me/library, playlist creation moved to POST /me/playlists, search
+limits were capped at 10, and the recommendations, genre seeds,
+related artists, artist top tracks, audio features, batch track fetch,
+and other-user profile endpoints were removed with no replacement.
+Methods that depended on removed endpoints were removed or redesigned;
+see PHASE1-AUDIT.md for the full audit this migration follows.
 """
 
 import os
@@ -249,14 +260,14 @@ class SpotifyClient:
         )
         return data.get("items", [])
     
-    def create_playlist(self, name: str, description: str = "", 
+    def create_playlist(self, name: str, description: str = "",
                        public: bool = True) -> Dict[str, Any]:
         """Create new playlist for current user."""
-        user = self.get_current_user()
-        user_id = user["id"]
-        
+        # Feb 2026: POST /users/{user_id}/playlists was removed; playlists
+        # are now created for the authorized user via POST /me/playlists,
+        # so no user_id lookup is needed.
         return self._make_request(
-            "POST", f"users/{user_id}/playlists",
+            "POST", "me/playlists",
             data={
                 "name": name,
                 "description": description,
@@ -281,15 +292,31 @@ class SpotifyClient:
         
         return self._make_request("PUT", f"playlists/{playlist_id}", data=data)
     
+    def unfollow_playlist(self, playlist_id: str) -> None:
+        """Unfollow a playlist (removes it from the user's library)."""
+        # Spotify has never had a delete-playlist endpoint: the old
+        # implementation called DELETE /playlists/{id}, which does not
+        # exist. The real operation is unfollow. Before Feb 2026 that was
+        # DELETE /playlists/{id}/followers; it is now DELETE /me/library
+        # with the playlist URI.
+        self._make_request(
+            "DELETE", "me/library",
+            data={"uris": [f"spotify:playlist:{playlist_id}"]}
+        )
+
     def delete_playlist(self, playlist_id: str) -> None:
-        """Delete (unfollow) playlist."""
-        self._make_request("DELETE", f"playlists/{playlist_id}")
-    
-    def get_playlist_tracks(self, playlist_id: str, limit: int = 50, 
+        """Alias for unfollow_playlist (Spotify cannot delete playlists)."""
+        self.unfollow_playlist(playlist_id)
+
+    def get_playlist_tracks(self, playlist_id: str, limit: int = 50,
                            offset: int = 0) -> List[Dict]:
         """Get tracks from a playlist."""
+        # Feb 2026: /playlists/{id}/tracks renamed to /playlists/{id}/items.
+        # Response items now carry the track under the "item" key (was
+        # "track"), and contents are returned only for playlists the user
+        # owns or collaborates on.
         data = self._make_request(
-            "GET", f"playlists/{playlist_id}/tracks",
+            "GET", f"playlists/{playlist_id}/items",
             params={"limit": limit, "offset": offset}
         )
         return data.get("items", [])
@@ -308,63 +335,79 @@ class SpotifyClient:
             data["position"] = position
         
         return self._make_request(
-            "POST", f"playlists/{playlist_id}/tracks",
+            "POST", f"playlists/{playlist_id}/items",
             data=data
         )
-    
-    def remove_tracks_from_playlist(self, playlist_id: str, 
+
+    def remove_tracks_from_playlist(self, playlist_id: str,
                                    track_ids: List[str]) -> Dict[str, Any]:
         """Remove tracks from playlist."""
-        uris = [f"spotify:track:{track_id}" for track_id in track_ids]
-        
+        # Feb 2026: endpoint renamed to /items and the request body
+        # parameter was renamed from "tracks" to "items".
+        items = [{"uri": f"spotify:track:{track_id}"} for track_id in track_ids]
+
         return self._make_request(
-            "DELETE", f"playlists/{playlist_id}/tracks",
-            data={"uris": uris}
+            "DELETE", f"playlists/{playlist_id}/items",
+            data={"items": items}
         )
     
     # Search Operations
-    
-    def search_tracks(self, query: str, limit: int = 20) -> List[Dict]:
+
+    # Feb 2026: Spotify cut the search limit maximum from 50 to 10 and
+    # the default from 20 to 5. Every search method clamps to this cap.
+    SEARCH_LIMIT_MAX = 10
+    SEARCH_LIMIT_DEFAULT = 5
+
+    def _clamp_search_limit(self, limit: int) -> int:
+        """Clamp a search limit to Spotify's Feb 2026 maximum of 10."""
+        return max(1, min(limit, self.SEARCH_LIMIT_MAX))
+
+    def search_tracks(self, query: str, limit: int = SEARCH_LIMIT_DEFAULT) -> List[Dict]:
         """Search for tracks."""
         data = self._make_request(
             "GET", "search",
-            params={"q": query, "type": "track", "limit": limit}
+            params={"q": query, "type": "track",
+                    "limit": self._clamp_search_limit(limit)}
         )
         return data.get("tracks", {}).get("items", [])
-    
-    def search_artists(self, query: str, limit: int = 20) -> List[Dict]:
+
+    def search_artists(self, query: str, limit: int = SEARCH_LIMIT_DEFAULT) -> List[Dict]:
         """Search for artists."""
         data = self._make_request(
             "GET", "search",
-            params={"q": query, "type": "artist", "limit": limit}
+            params={"q": query, "type": "artist",
+                    "limit": self._clamp_search_limit(limit)}
         )
         return data.get("artists", {}).get("items", [])
-    
-    def search_albums(self, query: str, limit: int = 20) -> List[Dict]:
+
+    def search_albums(self, query: str, limit: int = SEARCH_LIMIT_DEFAULT) -> List[Dict]:
         """Search for albums."""
         data = self._make_request(
             "GET", "search",
-            params={"q": query, "type": "album", "limit": limit}
+            params={"q": query, "type": "album",
+                    "limit": self._clamp_search_limit(limit)}
         )
         return data.get("albums", {}).get("items", [])
-    
-    def search_playlists(self, query: str, limit: int = 20) -> List[Dict]:
+
+    def search_playlists(self, query: str, limit: int = SEARCH_LIMIT_DEFAULT) -> List[Dict]:
         """Search for playlists."""
         data = self._make_request(
             "GET", "search",
-            params={"q": query, "type": "playlist", "limit": limit}
+            params={"q": query, "type": "playlist",
+                    "limit": self._clamp_search_limit(limit)}
         )
         return data.get("playlists", {}).get("items", [])
-    
-    def search(self, query: str, types: List[str] = None, 
-               limit: int = 20) -> Dict[str, Any]:
+
+    def search(self, query: str, types: List[str] = None,
+               limit: int = SEARCH_LIMIT_DEFAULT) -> Dict[str, Any]:
         """Search across multiple types."""
         if not types:
             types = ["track", "artist", "album", "playlist"]
-        
+
         return self._make_request(
             "GET", "search",
-            params={"q": query, "type": ",".join(types), "limit": limit}
+            params={"q": query, "type": ",".join(types),
+                    "limit": self._clamp_search_limit(limit)}
         )
     
     # Artist Operations
@@ -373,26 +416,12 @@ class SpotifyClient:
         """Get artist details."""
         return self._make_request("GET", f"artists/{artist_id}")
     
-    def get_artist_top_tracks(self, artist_id: str, market: str = "US") -> List[Dict]:
-        """
-        Get artist's top tracks (returns up to 10 tracks).
-        
-        Note: Spotify API returns up to 10 top tracks per artist.
-        The limit parameter is not supported by this endpoint.
-        """
-        data = self._make_request(
-            "GET", f"artists/{artist_id}/top-tracks",
-            params={"market": market}
-        )
-        return data.get("tracks", [])
-    
-    def get_related_artists(self, artist_id: str, limit: int = 50) -> List[Dict]:
-        """Get related artists."""
-        data = self._make_request(
-            "GET", f"artists/{artist_id}/related-artists"
-        )
-        return data.get("artists", [])[:limit]
-    
+    # get_artist_top_tracks and get_related_artists were removed on
+    # 2026-12-06: Spotify removed GET /artists/{id}/top-tracks in the
+    # Feb 2026 changes and GET /artists/{id}/related-artists in the
+    # Nov 2024 round, both with no replacement. Artist track lookup is
+    # now done with search (see PlaylistCreator.create_from_artist).
+
     def get_artist_albums(self, artist_id: str, limit: int = 50, 
                          offset: int = 0) -> List[Dict]:
         """Get artist's albums."""
@@ -408,10 +437,11 @@ class SpotifyClient:
         """Get current user profile."""
         return self._make_request("GET", "me")
     
-    def get_user(self, user_id: str) -> Dict[str, Any]:
-        """Get user profile by ID."""
-        return self._make_request("GET", f"users/{user_id}")
-    
+    # get_user(user_id) was removed on 2026-12-06: Spotify removed
+    # GET /users/{user_id} in the Feb 2026 changes with no replacement.
+    # Only the authorized user's own profile is available, via
+    # get_current_user() (GET /me).
+
     def get_top_items(self, item_type: str = "tracks", limit: int = 20,
                      offset: int = 0, time_range: str = "medium_term") -> List[Dict]:
         """
@@ -443,68 +473,41 @@ class SpotifyClient:
     
     def save_tracks(self, track_ids: List[str]) -> None:
         """Save tracks to library."""
+        # Feb 2026: PUT /me/tracks was removed. Library writes go to
+        # PUT /me/library with Spotify URIs in the request body. The
+        # GET /me/tracks read (get_saved_tracks above) is unchanged.
+        uris = [f"spotify:track:{track_id}" for track_id in track_ids]
         self._make_request(
-            "PUT", "me/tracks",
-            params={"ids": ",".join(track_ids)}
+            "PUT", "me/library",
+            data={"uris": uris}
         )
-    
+
     def remove_saved_tracks(self, track_ids: List[str]) -> None:
         """Remove tracks from library."""
+        # Feb 2026: DELETE /me/tracks was removed; use DELETE /me/library.
+        uris = [f"spotify:track:{track_id}" for track_id in track_ids]
         self._make_request(
-            "DELETE", "me/tracks",
-            params={"ids": ",".join(track_ids)}
+            "DELETE", "me/library",
+            data={"uris": uris}
         )
-    
+
     def check_saved_tracks(self, track_ids: List[str]) -> List[bool]:
         """Check if tracks are in user's library."""
+        # Feb 2026: GET /me/tracks/contains was removed; the replacement
+        # is GET /me/library/contains, which takes URIs instead of IDs.
+        uris = [f"spotify:track:{track_id}" for track_id in track_ids]
         data = self._make_request(
-            "GET", "me/tracks/contains",
-            params={"ids": ",".join(track_ids)}
+            "GET", "me/library/contains",
+            params={"uris": ",".join(uris)}
         )
         return data if isinstance(data, list) else []
     
-    # Recommendations
-    
-    def get_recommendations(self, seed_artists: List[str] = None,
-                           seed_tracks: List[str] = None,
-                           seed_genres: List[str] = None,
-                           limit: int = 20, **kwargs) -> List[Dict]:
-        """
-        Get track recommendations based on seeds.
-        
-        Args:
-            seed_artists: Artist IDs (max 5)
-            seed_tracks: Track IDs (max 5)
-            seed_genres: Genres (max 5)
-            limit: Number of recommendations
-            **kwargs: Additional audio feature parameters
-        """
-        params = {"limit": limit}
-        
-        seeds = []
-        if seed_artists:
-            params["seed_artists"] = ",".join(seed_artists[:5])
-            seeds.extend(seed_artists[:5])
-        if seed_tracks:
-            params["seed_tracks"] = ",".join(seed_tracks[:5])
-            seeds.extend(seed_tracks[:5])
-        if seed_genres:
-            params["seed_genres"] = ",".join(seed_genres[:5])
-            seeds.extend(seed_genres[:5])
-        
-        if len(seeds) > 5:
-            raise ValueError("Maximum 5 seeds total (artists + tracks + genres)")
-        
-        params.update(kwargs)
-        
-        data = self._make_request("GET", "recommendations", params=params)
-        return data.get("tracks", [])
-    
-    def get_available_genres(self) -> List[str]:
-        """Get list of available seed genres."""
-        data = self._make_request("GET", "recommendations/available-genre-seeds")
-        return data.get("genres", [])
-    
+    # Recommendations: get_recommendations and get_available_genres were
+    # removed on 2026-12-06. Spotify removed GET /recommendations and
+    # GET /recommendations/available-genre-seeds in the Nov 2024 round
+    # with no replacement. PlaylistCreator.create_from_recommendations
+    # now approximates the old flow with plain search instead.
+
     # Playback Operations
     
     def get_currently_playing(self) -> Dict[str, Any]:
@@ -594,17 +597,15 @@ class SpotifyClient:
         return self._make_request("GET", f"tracks/{track_id}")
     
     def get_tracks(self, track_ids: List[str]) -> List[Dict]:
-        """Get multiple tracks (max 50)."""
-        data = self._make_request(
-            "GET", "tracks",
-            params={"ids": ",".join(track_ids[:50])}
-        )
-        return data.get("tracks", [])
-    
-    def get_track_audio_features(self, track_id: str) -> Dict[str, Any]:
-        """Get audio features for a track."""
-        return self._make_request("GET", f"audio-features/{track_id}")
-    
+        """Get multiple tracks, one request per track."""
+        # Feb 2026: the batch endpoint GET /tracks was removed with no
+        # replacement, so this loops over the single-track endpoint.
+        return [self.get_track(track_id) for track_id in track_ids]
+
+    # get_track_audio_features was removed on 2026-12-06: Spotify
+    # removed GET /audio-features/{id} in the Nov 2024 round with no
+    # replacement.
+
     # Album Operations
     
     def get_album(self, album_id: str) -> Dict[str, Any]:
@@ -822,9 +823,9 @@ class SpotifyAPIWrapper:
             )
         
         try:
-            user = self.client.get_current_user()
+            # SpotifyClient.create_playlist creates for the authorized
+            # user via POST /me/playlists and takes no user_id.
             return self.client.create_playlist(
-                user_id=user['id'],
                 name=name,
                 description=description,
                 public=public

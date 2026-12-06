@@ -1,11 +1,17 @@
-# Spotify API Skill - Python Dependencies
-# 
-# Install with: pip install -r requirements.txt
+# Union of both skills' dependencies, for setting up the whole repo at once.
+# Each skill also keeps its own requirements.txt (canonical for that skill):
+#   spotify-api/requirements.txt
+#   youtube-api/requirements.txt
 #
+# Install with: pip install -r requirements.txt
 # Minimum Python version: 3.8+
 
-# HTTP requests for Spotify Web API
+# HTTP requests (Spotify Web API and YouTube Data API v3)
 requests>=2.31.0
 
 # Environment variable management from .env files
 python-dotenv>=1.0.0
+
+# Cover art generation (spotify-api only)
+cairosvg>=2.7.0
+pillow>=10.0.0

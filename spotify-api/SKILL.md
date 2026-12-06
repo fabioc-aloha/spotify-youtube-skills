@@ -1,463 +1,266 @@
 ---
 name: spotify-api
-description: Create and manage Spotify playlists, search music, and control playback using the Spotify Web API. UNIQUE FEATURE - Generate custom cover art images (Claude cannot generate images natively, but this skill can create SVG-based cover art for playlists). CRITICAL - When generating cover art, ALWAYS read references/COVER_ART_LLM_GUIDE.md FIRST for complete execution instructions. Use this to directly create playlists by artist/theme/lyrics, add tracks, search for music, and manage the user's Spotify account.
+description: Create and manage Spotify playlists, search music, save tracks to the library, and control playback using the Spotify Web API, updated for the February 2026 API changes. Also generates custom playlist cover art (SVG to PNG) and uploads it. When generating cover art, read references/COVER_ART_LLM_GUIDE.md FIRST for complete execution instructions. Use this to create playlists by artist, theme, lyrics keywords, or a song list, add and remove tracks, search for music, and manage the user's Spotify account.
 ---
 
 # Spotify API Skill
 
-**Version**: 0.9.1 | **Release Date**: October 22, 2025
+**Version**: 1.0.0 | **Release Date**: December 6, 2026
 
 ## Overview
 
-**This skill directly interacts with the Spotify Web API to manage music and playlists.**
-
-### ⚡ Unique Capability: Image Generation
-
-**🎨 This skill can GENERATE IMAGES** - something Claude cannot do natively! It creates custom SVG-based cover art for Spotify playlists with large, readable typography optimized for thumbnail viewing. Each cover art is dynamically generated with theme-appropriate colors, gradients, and text layouts.
+This skill talks to the Spotify Web API through the `SpotifyClient` class in
+`scripts/spotify_client.py`. Version 1.0.0 targets the API as it exists after
+Spotify's February 2026 changes for Development Mode apps: playlist contents
+live under `/playlists/{id}/items`, library writes go through `/me/library`,
+playlist creation is `POST /me/playlists`, and search returns at most 10
+results per call.
 
 Use this skill when you need to:
-- 🎨 **Generate cover art images** - Create custom playlist covers (Claude's built-in image generation limitation is bypassed!)
-- 🎵 **Create playlists** from artist names, themes, or specific songs
-- 🔍 **Search** for tracks, artists, albums
-- ➕ **Add/remove tracks** from playlists
-- ▶️ **Control playback** (play, pause, skip)
-- 📊 **Get user data** (profile, top tracks, listening history)
 
-**When to use this skill:** The user wants you to create a playlist, search for music, manage their Spotify account, **or generate custom cover art images**.
+- **Create playlists** from artist names, themes, lyric keywords, or a song list
+- **Search** for tracks, artists, albums, and playlists
+- **Add and remove tracks** in playlists, and save tracks to the library
+- **Control playback** (play, pause, skip, volume, shuffle, repeat)
+- **Read user data** (profile, top tracks and artists, saved tracks)
+- **Generate playlist cover art** and upload it (see the cover art section)
 
 ## Core Capabilities
 
-1. **🎨 Cover Art Image Generation** - Generate custom images with SVG → PNG conversion (Claude cannot generate images natively!)
-2. **Intelligent Playlist Creation** - Create playlists by artist, theme, lyrics, or song list
-3. **Playlist Management** - Create, list, update, delete playlists
-4. **Search & Discovery** - Find tracks, artists, albums, playlists
-5. **Track Management** - Add/remove tracks, get recommendations
-6. **Playback Control** - Play, pause, skip, control volume
-7. **User Library** - Access saved tracks, profile, listening history
+1. **Playlist Management** - Create, list, update playlists; unfollow to remove one from the library (Spotify has no delete-playlist endpoint)
+2. **Playlist Creation Flows** - `PlaylistCreator` builds playlists by artist, theme, lyrics keywords, or song list, with deduplication
+3. **Search** - Tracks, artists, albums, playlists, with field filters (`artist:`, `genre:`, `year:` and more). Maximum 10 results per call since Feb 2026
+4. **Library** - Read saved tracks; save, remove, and check saved tracks through `/me/library`
+5. **User Data** - Current user profile and top items (tracks or artists over 4 weeks, 6 months, or several years)
+6. **Playback Control** - Play, pause, skip, seek, repeat, shuffle, volume, device list, currently playing
+7. **Cover Art** - Generate SVG-based cover art, convert to PNG, and upload it to a playlist
+
+Not available: Spotify removed its recommendations endpoint, genre seeds,
+related artists, artist top tracks, and audio features, with no replacement.
+Do not offer them. Discovery in this skill is search-based.
 
 ## Quick Start
 
-All Spotify API operations use the `SpotifyClient` class from `scripts/spotify_client.py`. The client handles OAuth authentication and provides methods for all operations.
-
 ### Prerequisites
 
-**1. Enable Network Access (REQUIRED)**
+**1. A Spotify app whose owner has Premium**
 
-⚠️ **This skill requires network access to reach api.spotify.com**
+Since February 2026, Development Mode apps require the app owner to hold a
+Spotify Premium account. Create the app in the
+[Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and
+add the redirect URI `http://127.0.0.1:8888/callback`.
 
-In Claude Desktop, you must enable network egress:
-- Go to **Settings** → **Developer** → **Allow network egress**
-- Toggle it **ON** (blue)
-- Under "Domain allowlist", choose either:
-  - **"All domains"** (easiest), OR
-  - **"Specified domains"** and add `api.spotify.com` (more secure/restricted)
-- This allows the skill to make API calls to Spotify's servers
+**2. Enable Network Access (REQUIRED)**
 
-Without network access enabled, API calls will fail with connection errors.
+This skill requires network access to reach `api.spotify.com`. In Claude
+Desktop, enable network egress (Settings, Developer, Allow network egress)
+and allow `api.spotify.com` if you use a domain allowlist. Without it, API
+calls fail with connection errors, and the client raises a
+`NetworkAccessError` explaining the fix.
 
-**2. Install Dependencies**
+**3. Install Dependencies**
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Required packages:
-- `requests>=2.31.0` - HTTP requests for Spotify Web API
-- `python-dotenv>=1.0.0` - Environment variable management
-- `cairosvg>=2.7.0` - SVG to PNG conversion for **image generation**
-- `pillow>=10.0.0` - Image processing for **cover art creation**
+- `requests` - HTTP calls to the Spotify Web API
+- `python-dotenv` - Environment variable management
+- `cairosvg` and `pillow` - Cover art generation only (SVG to PNG, image optimization)
 
-> **💡 Note:** The `cairosvg` and `pillow` packages enable **image generation** - allowing this skill to create cover art images even though Claude cannot generate images natively!
+**4. Credentials**
+
+Copy `.env.example` to `.env` in the skill folder and fill in
+`SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`, then run the repo root's
+`get_refresh_token.py` once to obtain a refresh token and add it as
+`SPOTIFY_REFRESH_TOKEN`. See `references/authentication_guide.md` for the
+full OAuth walkthrough.
 
 ### Basic Setup
-
-The easiest way to initialize the client is using credentials from environment variables (loaded from `.env` file):
 
 ```python
 from spotify_client import create_client_from_env
 
-# Initialize client from environment variables (.env file)
-client = create_client_from_env()
-
-# If you have a refresh token, refresh the access token
+client = create_client_from_env()   # reads .env / environment
 if client.refresh_token:
     client.refresh_access_token()
 ```
 
-Alternatively, you can manually provide credentials:
+Or with explicit credentials:
 
 ```python
 from spotify_client import SpotifyClient
 
-# Initialize with credentials directly
 client = SpotifyClient(
     client_id="YOUR_CLIENT_ID",
     client_secret="YOUR_CLIENT_SECRET",
-    redirect_uri="http://localhost:8888/callback",
-    refresh_token="YOUR_REFRESH_TOKEN"  # if available
+    redirect_uri="http://127.0.0.1:8888/callback",
+    refresh_token="YOUR_REFRESH_TOKEN"
 )
-
-# Refresh to get current access token
-if client.refresh_token:
-    client.refresh_access_token()
+client.refresh_access_token()
 ```
 
 ### Common Operations
 
-**List ALL user playlists (with pagination):**
 ```python
-# Get all playlists - handles pagination automatically
-all_playlists = []
-offset = 0
-limit = 50  # Max allowed per request
+# List playlists (paginate: users can have more than 50)
+playlists = client.get_user_playlists(limit=50, offset=0)
+print(playlists[0]["name"], playlists[0]["items"]["total"])  # items, not tracks, since Feb 2026
 
-while True:
-    playlists = client.get_user_playlists(limit=limit, offset=offset)
-    if not playlists:
-        break  # No more playlists
-    all_playlists.extend(playlists)
-    offset += limit
-    if len(playlists) < limit:
-        break  # Last page (fewer than limit returned)
+# Create a playlist
+playlist = client.create_playlist(name="My Playlist", description="...", public=True)
 
-print(f"Total playlists: {len(all_playlists)}")
-for playlist in all_playlists:
-    print(f"- {playlist['name']} ({playlist['tracks']['total']} tracks)")
-```
+# Search (limit is clamped to 10, the Feb 2026 maximum)
+results = client.search_tracks(query="artist:The Beatles", limit=10)
 
-**Create a new playlist:**
-```python
-playlist = client.create_playlist(
-    name="My Awesome Playlist",
-    description="A curated collection",
-    public=True
-)
-```
+# Add and remove tracks
+client.add_tracks_to_playlist(playlist["id"], ["track_id_1", "track_id_2"])
+client.remove_tracks_from_playlist(playlist["id"], ["track_id_1"])
 
-**Search for tracks:**
-```python
-results = client.search_tracks(query="artist:The Beatles", limit=20)
-```
-
-**Add tracks to playlist:**
-```python
-client.add_tracks_to_playlist(
-    playlist_id="playlist_123",
-    track_ids=["track_1", "track_2", "track_3"]
-)
-```
-
-## Playlist Management Workflows
-
-### List All User Playlists
-
-**Important:** Users may have more than 50 playlists. Always use pagination to get ALL playlists:
-
-```python
-# Get ALL playlists using pagination
-all_playlists = []
-offset = 0
-limit = 50  # Spotify's max per request
-
-while True:
-    batch = client.get_user_playlists(limit=limit, offset=offset)
-    if not batch:
-        break  # No more playlists to fetch
-
-    all_playlists.extend(batch)
-    print(f"Fetched {len(batch)} playlists (total so far: {len(all_playlists)})")
-
-    offset += limit
-    if len(batch) < limit:
-        break  # Last page - fewer results than limit means we're done
-
-print(f"\n✓ Total playlists found: {len(all_playlists)}")
-
-# Display all playlists with details
-for i, playlist in enumerate(all_playlists, 1):
-    print(f"{i}. {playlist['name']}")
-    print(f"   Tracks: {playlist['tracks']['total']}")
-    print(f"   Public: {playlist['public']}")
-    print(f"   ID: {playlist['id']}")
+# Library
+client.save_tracks(["track_id_1"])
+print(client.check_saved_tracks(["track_id_1"]))
 ```
 
 ## Playlist Creation Workflows
 
-### By Artist/Band Name
+`PlaylistCreator` (in `scripts/playlist_creator.py`) wraps the common flows.
+Each returns the playlist plus track counts.
 
-Create a playlist containing all or most popular tracks by a specific artist:
-
-```python
-# STEP 1: Search for the artist by name
-artists = client.search_artists(query="The Beatles", limit=1)
-if not artists:
-    print("Artist not found")
-    # Handle error: artist doesn't exist or name is misspelled
-else:
-    artist_id = artists[0]['id']  # Get Spotify ID of first result
-
-    # STEP 2: Get the artist's most popular tracks
-    # Note: Spotify API returns up to 10 top tracks per artist
-    tracks = client.get_artist_top_tracks(artist_id=artist_id)
-    track_ids = [t['id'] for t in tracks]  # Extract just the track IDs
-
-    # STEP 3: Create a new playlist and add the tracks
-    playlist = client.create_playlist(name="The Beatles Collection")
-    client.add_tracks_to_playlist(playlist['id'], track_ids)
-    print(f"Created playlist with {len(track_ids)} tracks")
-```
-
-### By Theme/Mood
-
-Create thematic playlists by searching for tracks matching mood keywords:
+### By Artist
 
 ```python
-# STEP 1: Define search queries for your theme
-# Spotify search syntax: "genre:indie mood:chill" or "genre:indie year:2020-2024"
-theme_queries = [
-    "genre:indie mood:chill",      # Search for chill indie tracks
-    "genre:indie year:2020-2024"   # Search for recent indie tracks
-]
+from playlist_creator import PlaylistCreator
 
-# STEP 2: Search for tracks matching each query
-all_tracks = []
-for query in theme_queries:
-    results = client.search_tracks(query=query, limit=50)  # Get up to 50 per query
-    all_tracks.extend(results)  # Combine results from all queries
-
-# STEP 3: Remove duplicates (same track may match multiple queries)
-# Use set() with track IDs to keep only unique tracks
-unique_track_ids = list(set(t['id'] for t in all_tracks))
-
-# STEP 4: Create playlist with unique tracks (limit to 100 for reasonable size)
-playlist = client.create_playlist(name="Chill Indie Evening")
-client.add_tracks_to_playlist(playlist['id'], unique_track_ids[:100])
-print(f"Created playlist with {len(unique_track_ids[:100])} tracks")
+creator = PlaylistCreator(client)
+result = creator.create_from_artist(artist_name="Radiohead", playlist_name="Radiohead Collection")
 ```
 
-### By Lyrics Content
+This searches with the `artist:` filter. It used to read the artist's top
+tracks, but Spotify removed that endpoint in Feb 2026, so collections are
+built from search results and capped by the 10-per-query search limit.
 
-Search for tracks with specific lyrical themes using Spotify's search:
+### By Theme or Mood
+
+Run several focused searches (genre and mood keywords, year ranges), merge,
+and deduplicate. Spotify's search ranking does the heavy lifting; three to
+five good queries beat one broad one.
 
 ```python
-# STEP 1: Define keywords related to lyrical content
-# Note: Spotify search indexes track/artist names and some metadata,
-# not full lyrics, so results are based on title/description matching
-queries = ["love", "heartbreak", "summer", "midnight"]
-
-# STEP 2: Search for tracks matching each keyword
-all_tracks = []
-for keyword in queries:
-    results = client.search_tracks(query=keyword, limit=20)  # 20 tracks per keyword
-    all_tracks.extend(results)
-
-# STEP 3: Remove duplicates (same track may match multiple keywords)
-# Use set() with track IDs to keep only unique tracks
-unique_track_ids = list(set(t['id'] for t in all_tracks))
-print(f"Found {len(all_tracks)} total matches, {len(unique_track_ids)} unique tracks")
-
-# STEP 4: Create playlist (limit to 100 tracks for reasonable size)
-playlist = client.create_playlist(name="Love & Heartbreak")
-client.add_tracks_to_playlist(playlist['id'], unique_track_ids[:100])
-print(f"Created playlist with {len(unique_track_ids[:100])} unique tracks")
+result = creator.create_from_theme(
+    theme_keywords=["indie chill", "indie year:2020-2024"],
+    playlist_name="Chill Indie Evening"
+)
 ```
 
-### From Specific Song List
+### By Lyrics Keywords
 
-Create a playlist from a user-provided list of track URIs or search terms:
+Spotify search indexes titles and metadata, not full lyrics, so this matches
+songs whose titles and descriptions carry the keywords.
 
 ```python
-# STEP 1: Get the list of songs from the user
-# User provides song names (can also use Spotify URIs like "spotify:track:...")
-song_list = ["Shape of You", "Blinding Lights", "As It Was"]
-
-# STEP 2: Search for each song and collect track IDs
-track_ids = []
-for song_name in song_list:
-    results = client.search_tracks(query=song_name, limit=1)  # Get best match
-    if results:
-        track_ids.append(results[0]['id'])  # Add first result's ID
-        print(f"✓ Found: {results[0]['name']} by {results[0]['artists'][0]['name']}")
-    else:
-        print(f"✗ Not found: {song_name}")  # Song doesn't exist or name is wrong
-
-# STEP 3: Create playlist with found tracks
-playlist = client.create_playlist(name="My Favorites")
-if track_ids:
-    client.add_tracks_to_playlist(playlist['id'], track_ids)
-    print(f"Created playlist with {len(track_ids)}/{len(song_list)} tracks")
-else:
-    print("No tracks found - playlist is empty")
+result = creator.create_from_lyrics(
+    lyric_keywords=["love", "heartbreak", "midnight"],
+    playlist_name="Love & Heartbreak"
+)
 ```
 
-## 🎨 Cover Art Image Generation
+### From a Song List
 
-> **⚡ UNIQUE CAPABILITY: This skill can generate images!**
->
-> Claude cannot generate images natively, but this skill bypasses that limitation by creating custom SVG graphics and converting them to PNG images for Spotify playlist covers.
+```python
+result = creator.create_from_song_list(
+    song_list=["Shape of You", "Blinding Lights", "As It Was"],
+    playlist_name="My Favorites"
+)
+# result reports tracks_found and not_found_songs
+```
 
-> **🚨 MANDATORY: USE THE COVER ART LLM GUIDE**
->
-> **⚠️ DO NOT attempt to generate cover art without first reading the complete execution guide.**
->
-> **➡️ READ THIS FILE FIRST: [references/COVER_ART_LLM_GUIDE.md](references/COVER_ART_LLM_GUIDE.md)**
->
-> **This guide is REQUIRED and contains:**
-> - Complete step-by-step execution instructions
-> - How to analyze playlist content to determine appropriate colors
-> - Genre-to-color and mood-to-color mapping tables
-> - Typography rules and accessibility requirements
-> - Edge case handling and quality checklist
->
-> **Do not proceed with cover art generation without consulting this guide first.**
+### Seed-Based Discovery (search approximation)
 
-### ⚠️ Required Scope for Upload
+`create_from_recommendations` keeps its name for compatibility, but Spotify's
+recommendations endpoint is gone. It now turns each seed into a search
+(artist names, track names, genre or mood keywords, not Spotify IDs), merges
+the results, and deduplicates. Results are reasonable playlists, but they are
+not Spotify's recommendation engine output.
 
-**To upload cover art to Spotify, you MUST have the `ugc-image-upload` scope enabled:**
+```python
+result = creator.create_from_recommendations(
+    playlist_name="Discovery Mix",
+    seed_artists=["Radiohead"],
+    seed_genres=["trip hop"],
+    limit=50
+)
+```
 
-1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
-2. Select your app
-3. Ensure `ugc-image-upload` scope is included in your authorization
-4. Re-run OAuth flow to get a new refresh token with this scope: `python get_refresh_token.py`
-5. Update your `.env` file with the new refresh token
+## Cover Art
 
-**Without this scope:** You'll get a 401 error when trying to upload. However, you can still **generate cover art images locally** and upload them manually via Spotify's web/mobile app.
+The skill can generate a playlist cover (SVG rendered to PNG with large,
+thumbnail-readable typography) and upload it.
 
-**📖 Having trouble?** See [COVER_ART_TROUBLESHOOTING.md](COVER_ART_TROUBLESHOOTING.md) for detailed solutions.
+> **Before generating cover art, read
+> [references/COVER_ART_LLM_GUIDE.md](references/COVER_ART_LLM_GUIDE.md).**
+> It holds the complete execution instructions: content analysis,
+> genre-to-color and mood-to-color mapping, typography rules, and the
+> quality checklist. Do not improvise cover art without it.
 
-### Basic Usage Example
-
-**⚠️ Remember: Read [references/COVER_ART_LLM_GUIDE.md](references/COVER_ART_LLM_GUIDE.md) before generating cover art!**
+Uploading requires the `ugc-image-upload` scope in the token. Without it,
+uploads return 401; the image can still be generated locally and uploaded
+manually through Spotify's apps. Troubleshooting:
+[COVER_ART_TROUBLESHOOTING.md](COVER_ART_TROUBLESHOOTING.md).
 
 ```python
 from cover_art_generator import CoverArtGenerator
 
-# Initialize generator (uses same credentials as SpotifyClient)
 art_gen = CoverArtGenerator(client_id, client_secret, access_token)
-
-# Generate and upload cover art
-# (Follow the LLM guide for how to determine appropriate colors)
 art_gen.create_and_upload_cover(
-    playlist_id=playlist['id'],
-    title="Beast Mode",           # Main title (large text)
-    subtitle="Gym",                # Optional subtitle
-    gradient_start="#E63946",      # Colors determined from guide
+    playlist_id=playlist["id"],
+    title="Beast Mode",
+    subtitle="Gym",
+    gradient_start="#E63946",   # colors come from the guide's analysis
     gradient_end="#1D1D1D",
     text_color="#FFFFFF"
 )
 ```
 
-**All cover art generation workflows, color selection guidance, and advanced features are documented in [references/COVER_ART_LLM_GUIDE.md](references/COVER_ART_LLM_GUIDE.md).**
-
-## Advanced Operations
-
-### Get Recommendations
+## Other Operations
 
 ```python
-# Get AI-powered music recommendations based on seed artists/tracks/genres
-recommendations = client.get_recommendations(
-    seed_artists=["artist_id_1"],  # Spotify IDs of artists
-    seed_tracks=["track_id_1"],    # Spotify IDs of tracks
-    limit=50                       # Number of recommendations to get
-)
-# Returns: List of recommended tracks similar to the seeds
-```
-
-### Access User Profile
-
-```python
-# Get information about the current authenticated user
+# Profile (Feb 2026 profiles no longer include email, country, or follower counts)
 profile = client.get_current_user()
-# Returns: user_id, display_name, email, followers, images, country, etc.
-print(f"Logged in as: {profile['display_name']}")
-print(f"User ID: {profile['id']}")
-```
+print(profile["display_name"], profile["id"])
 
-### Get User's Top Items
+# Top items: time_range is short_term (~4 weeks), medium_term (~6 months), long_term (several years)
+top = client.get_top_items(item_type="tracks", time_range="medium_term", limit=20)
 
-```python
-# Get user's most played artists over different time periods
-top_artists = client.get_top_items(
-    item_type="artists",
-    limit=20,
-    time_range="medium_term"  # Options: short_term (~4 weeks), medium_term (~6 months), long_term (~years)
-)
-print(f"Top artist: {top_artists[0]['name']}")
-
-# Get user's most played tracks
-top_tracks = client.get_top_items(
-    item_type="tracks",
-    limit=20,
-    time_range="short_term"  # Recent listening (last ~4 weeks)
-)
-print(f"Most played track: {top_tracks[0]['name']} by {top_tracks[0]['artists'][0]['name']}")
-```
-
-### Playback Control
-
-```python
-# STEP 1: Start playback of a playlist or album
-client.start_playback(
-    device_id="device_123",                      # Optional: specific device
-    context_uri="spotify:playlist:playlist_id",  # What to play (playlist/album/artist URI)
-    offset=0                                     # Optional: start at track 0
-)
-
-# STEP 2: Pause playback
-client.pause_playback(device_id="device_123")
-
-# STEP 3: Skip to next track
-client.next_track(device_id="device_123")
-
-# STEP 4: Check what's currently playing
+# Playback
+client.start_playback(context_uri="spotify:playlist:PLAYLIST_ID")
+client.pause_playback()
+client.next_track()
 current = client.get_currently_playing()
-if current and current.get('item'):
-    track = current['item']
-    print(f"Now playing: {track['name']} by {track['artists'][0]['name']}")
-else:
-    print("Nothing is currently playing")
 ```
 
 ## Authentication & Credentials
 
-See `references/authentication_guide.md` for detailed OAuth flow setup and credential management. Ensure credentials are available in environment variables or passed at initialization:
-
-- `SPOTIFY_CLIENT_ID`
-- `SPOTIFY_CLIENT_SECRET`
-- `SPOTIFY_REDIRECT_URI`
-- `SPOTIFY_ACCESS_TOKEN` (optional, can use refresh token)
-- `SPOTIFY_REFRESH_TOKEN` (for token refresh)
+See `references/authentication_guide.md` for the OAuth flow and credential
+management. Environment variables: `SPOTIFY_CLIENT_ID`,
+`SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`, `SPOTIFY_REFRESH_TOKEN`,
+and optionally `SPOTIFY_ACCESS_TOKEN`.
 
 ## API Reference
 
-See `references/api_reference.md` for complete Spotify API endpoint documentation, rate limits, response formats, and error handling patterns.
+See `references/api_reference.md` for the endpoint list as of Feb 2026
+(including the removed endpoints), and the repo's
+`docs/spotify-api-reference.md` for the full client method map, the wrapper
+and export tooling, and scope notes.
 
 ## Scripts
 
-### spotify_client.py
-
-Comprehensive Python wrapper for all Spotify Web API operations. Handles authentication, token management, rate limiting, and provides methods for:
-- Authentication and token refresh
-- Playlist CRUD operations
-- Search (tracks, artists, albums, playlists)
-- Track/URI management
-- User data access
-- Playback control
-- Recommendations engine
-
-### playlist_creator.py
-
-High-level utility for intelligent playlist creation from various sources (artist, theme, lyrics, song list). Encapsulates common workflows and handles track deduplication and limit management.
-
----
-
-## For Developers Building Apps (Advanced)
-
-**Note:** The features below are for developers building web applications, NOT for direct playlist creation tasks.
-
-If the user is asking you to **build an application** or **export data**, see:
-- `ADVANCED_USAGE.md` - Application development patterns
-- `scripts/export_data.py` - Export Spotify data as JSON
-- `SpotifyAPIWrapper` class - Error handling for production apps
-
-**For playlist creation and music management, use the workflows above.**
+- `scripts/spotify_client.py` - The client: auth and token refresh, playlists,
+  search, library, user data, playback. Also `SpotifyAPIWrapper` for
+  graceful-degradation app use, `validate_credentials()`, and
+  `check_network_access()`.
+- `scripts/playlist_creator.py` - The creation flows above.
+- `scripts/cover_art_generator.py` - Cover art generation and upload.
+- `scripts/export_data.py` - Export profile, playlists, and top items as
+  JSON for static apps (run it directly; see `docs/spotify-api-reference.md`).
+- `scripts/test_credentials.py` - Smoke test for credentials and API access.
